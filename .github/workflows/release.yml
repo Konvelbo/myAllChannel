@@ -1,0 +1,51 @@
+name: Release myAllChannel
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build and publish release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VITE_CONVEX_URL: ${{ secrets.VITE_CONVEX_URL }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'myAllChannel v__VERSION__'
+          releaseBody: |
+            ## Téléchargement — myAllChannel
+
+            Choisis l'installeur Windows ci-dessous (`myAllChannel_..._x64-setup.exe`), double-clique dessus et profite de tes chaînes en direct.
+
+            > **Note Windows SmartScreen :** si Windows affiche un écran de protection au premier lancement, clique sur **Informations complémentaires** → **Exécuter quand même**.
+          releaseDraft: true
+          prerelease: false

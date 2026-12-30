@@ -1,0 +1,28 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Dependencies & build output
+node_modules
+dist
+dist-ssr
+
+# Tauri Rust build artifacts
+src-tauri/target
+src-tauri/gen
+
+# Environment secrets (never commit real credentials)
+.env
+.env.*
+!.env.example
+*.local
+
+# Internal design tooling scratch
+.impeccable
+
+# OS & editor
+.DS_Store
+Thumbs.db
