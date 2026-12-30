@@ -103,9 +103,15 @@ Tu peux te connecter en un clic avec **Google** ou créer un compte avec **ton n
 
 ## Soutenir le projet
 
-**myAllChannel** est gratuit et sans publicité. Si l'application t'est utile, tu peux soutenir son développement directement depuis le bouton **Soutenir** de l'application (USDT TRC-20, Bitcoin ou Ethereum).
+**myAllChannel** est 100 % gratuit et sans publicité. Si l'application t'est utile, tu peux soutenir son développement et ses mises à jour en envoyant un don (également accessible avec QR code depuis le bouton **Soutenir** dans l'application) :
 
-![Fenêtre de soutien crypto de myAllChannel](docs/images/soutenir.png)
+| Crypto | Réseau | Adresse |
+| :--- | :--- | :--- |
+| **USDT** | TRON (TRC-20) | `TBzaYAsk8ezThgb3HAqEjWewtjTKBp7VCV` |
+| **BTC** | Bitcoin Mainnet | `bc1qkpthhj7xa9x47wz6m7nq028dypqgavs4laumm2` |
+| **ETH** | Ethereum (ERC-20) | `0x3140F266F7Cd85212490fD58D2F1076780a30EA1` |
+
+> Vérifie bien le réseau sélectionné avant d'effectuer un transfert. Merci pour ton soutien !
 
 ---
 
