@@ -28,15 +28,26 @@ Ce guide explique comment publier une nouvelle version téléchargeable de **myA
 
 ---
 
-## Option 2 — Publication automatique via GitHub Actions
+## Option 2 — Publication automatique via GitHub Actions (recommandée pour les mises à jour)
 
-Le workflow `.github/workflows/release.yml` est déjà prêt dans le dépôt :
+Le workflow `.github/workflows/release.yml` est déjà configuré avec la signature des mises à jour automatiques :
 
-1. Dans ton dépôt GitHub → **Settings → Secrets and variables → Actions → New repository secret**, ajoute :
-   * `VITE_CONVEX_URL` = `https://<votre-deploiement>.convex.cloud` (visible dans ton `.env.local` ou sur le tableau de bord Convex)
-2. Dès que tu es prêt à publier une version (ex. `0.1.0`), mets à jour la version dans `package.json` et `src-tauri/tauri.conf.json`, puis pousse un tag :
+1. Les secrets GitHub Actions requis (`VITE_CONVEX_URL` et `TAURI_SIGNING_PRIVATE_KEY`) sont déjà configurés sur le dépôt.
+2. Pour publier une nouvelle version (ex. `0.2.0`), mets à jour `"version"` dans `package.json` et `src-tauri/tauri.conf.json`, puis pousse un tag :
    ```powershell
-   git tag v0.1.0
-   git push origin v0.1.0
+   git tag v0.2.0
+   git push origin v0.2.0
    ```
-3. GitHub Actions compile automatiquement l'installeur Windows et crée un brouillon de Release prêt à publier dans l'onglet **Releases**.
+3. GitHub Actions compile l'installeur Windows signé, génère `latest.json` et prépare la Release : dès qu'elle est publiée, tous les utilisateurs déjà équipés de **myAllChannel** reçoivent automatiquement une notification dans la cloche en haut de l'application pour se mettre à jour en 1 clic !
+
+---
+
+## Publier un communiqué / une annonce en temps réel dans l'application
+
+Pour envoyer un communiqué, annoncer une nouveauté ou informer tous les utilisateurs (sans même publier une nouvelle version), exécute depuis le dossier du projet :
+
+```powershell
+npx convex run --prod announcements:publish '{"title":"Nouveauté sur myAllChannel","body":"Ton message ici.","kind":"announcement"}'
+```
+
+Valeurs possibles pour `kind` : `"announcement"` (*Communiqué*), `"feature"` (*Nouveauté*), `"update"` (*Mise à jour*). Tu peux aussi ajouter optionnellement `"actionLabel"` et `"actionUrl"` (lien `https://`).

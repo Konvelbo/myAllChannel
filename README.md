@@ -50,6 +50,7 @@ L'application est pensée pour aller à l'essentiel : tu ouvres, tu cherches une
 * **Lecteur complet et fluide :** lecture en direct (HLS, DASH, MPEG-TS), plein écran (`F`), mode mini-fenêtre *Picture-in-Picture*, bascule automatique sur un autre flux si la première source ne répond pas, aide intégrée en cas de chaîne bloquée et passage à la chaîne suivante en un clic.
 * **Ajout de tes propres flux :** importe tes propres listes de chaînes (`.m3u` / `.m3u8`) depuis une URL ou un fichier présent sur ton ordinateur.
 * **Favoris et historique synchronisés :** connecte-toi pour enregistrer tes chaînes préférées et retrouver les chaînes que tu as regardées récemment.
+* **Mises à jour automatiques et notifications :** une cloche dans la barre supérieure t'informe des 5 dernières nouveautés et communiqués et permet d'installer les nouvelles versions directement depuis l'application.
 * **100 % gratuit et sans publicité :** aucune bannière publicitaire, aucune coupure ajoutée par l'application.
 
 ---

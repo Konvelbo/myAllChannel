@@ -22,6 +22,7 @@ import { CategoryFilter } from '@/components/CategoryFilter'
 import { ChannelList, type ActiveTab } from '@/components/ChannelList'
 import { CountryFilter } from '@/components/CountryFilter'
 import { ImportPlaylistDialog } from '@/components/ImportPlaylistDialog'
+import { NotificationsCenter } from '@/components/NotificationsCenter'
 import { SupportCryptoDialog } from '@/components/SupportCryptoDialog'
 import { VideoPlayer } from '@/components/VideoPlayer'
 import { Button } from '@/components/ui/button'
@@ -504,6 +505,8 @@ export default function App() {
             <Heart className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Soutenir</span>
           </Button>
+
+          <NotificationsCenter />
 
           <div className="mx-1 h-4 w-px bg-[#22252e]" aria-hidden="true" />
 

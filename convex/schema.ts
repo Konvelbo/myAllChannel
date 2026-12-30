@@ -43,4 +43,18 @@ export default defineSchema({
     channelCount: v.number(),
     createdAt: v.number(),
   }).index('by_user', ['userId']),
+
+  announcements: defineTable({
+    title: v.string(),
+    body: v.string(),
+    kind: v.union(
+      v.literal('update'),
+      v.literal('feature'),
+      v.literal('announcement'),
+    ),
+    actionLabel: v.optional(v.string()),
+    actionUrl: v.optional(v.string()),
+    publishedAt: v.number(),
+    active: v.boolean(),
+  }).index('by_active_published', ['active', 'publishedAt']),
 })
