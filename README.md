@@ -34,8 +34,8 @@ L'application est pensée pour aller à l'essentiel : tu ouvres, tu cherches une
 
 | Plateforme | Fichier | Installation |
 | :--- | :--- | :--- |
-| **Windows (64 bits)** | [**Télécharger myAllChannel (`.exe`)**](https://github.com/Konvelbo/myAllChannel/releases/latest/download/myAllChannel_0.1.0_x64-setup.exe) | Double-clique sur l'installeur puis suis les étapes |
-| **Windows (MSI)** | [Télécharger l'installeur `.msi`](https://github.com/Konvelbo/myAllChannel/releases/latest/download/myAllChannel_0.1.0_x64_en-US.msi) | Format standard Windows |
+| **Windows (64 bits)** | [**Télécharger myAllChannel (`.exe`)**](https://github.com/Konvelbo/myAllChannel/releases/latest/download/myAllChannel_0.1.1_x64-setup.exe) | Double-clique sur l'installeur puis suis les étapes |
+| **Windows (MSI)** | [Télécharger l'installeur `.msi`](https://github.com/Konvelbo/myAllChannel/releases/latest/download/myAllChannel_0.1.1_x64_en-US.msi) | Format standard Windows |
 | **Toutes les versions** | [Voir la page des Releases](https://github.com/Konvelbo/myAllChannel/releases) | Historique des versions publiées |
 
 > **Premier lancement sur Windows :** si Windows affiche l'écran SmartScreen (*« Windows a protégé votre PC »*), clique sur **Informations complémentaires** puis sur **Exécuter quand même**.
@@ -46,7 +46,7 @@ L'application est pensée pour aller à l'essentiel : tu ouvres, tu cherches une
 
 * **Accès à de multiples chaînes :** parcours un catalogue de plus de 10 000 chaînes réparties dans plus de 180 pays, avec un **Accès direct** aux chaînes populaires dès l'ouverture.
 * **Recherche instantanée :** trouve une chaîne en tapant quelques lettres dans la barre de recherche (raccourci `/` ou `Ctrl + K`).
-* **Filtrage par pays et par catégorie :** filtre la liste en un clic par pays (avec recherche intégrée et nombre de chaînes disponibles) et par thématique (*Actualités, Sport, Cinéma, Musique, Documentaires, Divertissement…*).
+* **Filtrage par pays, langue parlée et catégorie :** filtre la liste en un clic par pays (avec drapeaux et recherche intégrée), par **langue parlée** (*Français, Anglais, Arabe, Espagnol, Portugais…*) et par thématique (*Actualités, Sport, Cinéma, Musique, Documentaires, Divertissement…*).
 * **Lecteur complet et fluide :** lecture en direct (HLS, DASH, MPEG-TS), plein écran (`F`), mode mini-fenêtre *Picture-in-Picture*, bascule automatique sur un autre flux si la première source ne répond pas, aide intégrée en cas de chaîne bloquée et passage à la chaîne suivante en un clic.
 * **Ajout de tes propres flux :** importe tes propres listes de chaînes (`.m3u` / `.m3u8`) depuis une URL ou un fichier présent sur ton ordinateur.
 * **Favoris et historique synchronisés :** connecte-toi pour enregistrer tes chaînes préférées et retrouver les chaînes que tu as regardées récemment.

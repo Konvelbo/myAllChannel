@@ -42,6 +42,19 @@ export interface RawCategory {
   description?: string
 }
 
+export interface RawFeed {
+  channel: string
+  id: string
+  name?: string | null
+  is_main?: boolean
+  languages?: string[]
+}
+
+export interface RawLanguage {
+  code: string
+  name: string
+}
+
 export interface ChannelStream {
   url: string
   quality: string | null
@@ -49,6 +62,7 @@ export interface ChannelStream {
   referrer: string | null
   title: string | null
   labels: string[]
+  languages: string[]
 }
 
 export interface TvChannel {
@@ -58,6 +72,7 @@ export interface TvChannel {
   countryCode: string
   countryName: string
   categories: string[]
+  languages: string[]
   logo: string | null
   website: string | null
   streams: ChannelStream[]
@@ -75,6 +90,12 @@ export interface CountryOption {
 
 export interface CategoryOption {
   id: string
+  name: string
+  count: number
+}
+
+export interface LanguageOption {
+  code: string
   name: string
   count: number
 }

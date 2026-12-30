@@ -22,6 +22,7 @@ import { CategoryFilter } from '@/components/CategoryFilter'
 import { ChannelList, type ActiveTab } from '@/components/ChannelList'
 import { CountryFilter } from '@/components/CountryFilter'
 import { ImportPlaylistDialog } from '@/components/ImportPlaylistDialog'
+import { LanguageFilter } from '@/components/LanguageFilter'
 import { NotificationsCenter } from '@/components/NotificationsCenter'
 import { SupportCryptoDialog } from '@/components/SupportCryptoDialog'
 import { VideoPlayer } from '@/components/VideoPlayer'
@@ -32,7 +33,12 @@ import { useUserLibrary } from '@/hooks/useUserLibrary'
 import { loadIptvCatalog, normalizeSearchQuery } from '@/lib/iptvCatalog'
 import { getLocalProxyConfig, type LocalProxyConfig } from '@/lib/tauri'
 import { cn } from '@/lib/utils'
-import type { CategoryOption, CountryOption, TvChannel } from '@/types/tv'
+import type {
+  CategoryOption,
+  CountryOption,
+  LanguageOption,
+  TvChannel,
+} from '@/types/tv'
 
 function AccountHeaderControls({
   onOpenAuth,
@@ -161,6 +167,7 @@ export default function App() {
   const [channels, setChannels] = React.useState<TvChannel[]>([])
   const [countries, setCountries] = React.useState<CountryOption[]>([])
   const [categories, setCategories] = React.useState<CategoryOption[]>([])
+  const [languages, setLanguages] = React.useState<LanguageOption[]>([])
   const [catalogLoading, setCatalogLoading] = React.useState(true)
   const [loadingMessage, setLoadingMessage] = React.useState(
     'Chargement du catalogue…',
@@ -170,6 +177,9 @@ export default function App() {
   const [searchQuery, setSearchQuery] = React.useState('')
   const deferredSearch = React.useDeferredValue(searchQuery)
   const [selectedCountry, setSelectedCountry] = React.useState<string | null>(
+    null,
+  )
+  const [selectedLanguage, setSelectedLanguage] = React.useState<string | null>(
     null,
   )
   const [selectedCategory, setSelectedCategory] = React.useState<string | null>(
@@ -228,6 +238,7 @@ export default function App() {
       setChannels(snapshot.channels)
       setCountries(snapshot.countries)
       setCategories(snapshot.categories)
+      setLanguages(snapshot.languages ?? [])
     } catch (err) {
       setCatalogError(
         err instanceof Error
@@ -305,12 +316,18 @@ export default function App() {
 
     const q = normalizeSearchQuery(deferredSearch)
 
-    if (!q && !selectedCountry && !selectedCategory) {
+    if (!q && !selectedCountry && !selectedLanguage && !selectedCategory) {
       return baseList
     }
 
     return baseList.filter((ch) => {
       if (selectedCountry && ch.countryCode !== selectedCountry) return false
+      if (
+        selectedLanguage &&
+        !(ch.languages ?? []).includes(selectedLanguage)
+      ) {
+        return false
+      }
       if (selectedCategory && !ch.categories.includes(selectedCategory)) {
         return false
       }
@@ -326,6 +343,7 @@ export default function App() {
     channelById,
     deferredSearch,
     selectedCountry,
+    selectedLanguage,
     selectedCategory,
   ])
 
@@ -423,12 +441,16 @@ export default function App() {
   }, [filteredChannels, selectedChannel, handleSelectChannel])
 
   const hasActiveFilters = Boolean(
-    searchQuery.trim() || selectedCountry || selectedCategory,
+    searchQuery.trim() ||
+      selectedCountry ||
+      selectedLanguage ||
+      selectedCategory,
   )
 
   function resetFilters() {
     setSearchQuery('')
     setSelectedCountry(null)
+    setSelectedLanguage(null)
     setSelectedCategory(null)
   }
 
@@ -557,6 +579,15 @@ export default function App() {
                 onSelectCountry={setSelectedCountry}
                 totalChannels={allAvailableChannels.length}
               />
+              <LanguageFilter
+                languages={languages}
+                selectedLanguage={selectedLanguage}
+                onSelectLanguage={setSelectedLanguage}
+                totalChannels={allAvailableChannels.length}
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5">
               <CategoryFilter
                 categories={categories}
                 selectedCategory={selectedCategory}
@@ -681,6 +712,7 @@ export default function App() {
           }
           onToggleFavorite={handleToggleFavorite}
           proxyConfig={proxyConfig}
+          preferredLanguage={selectedLanguage}
         />
       </main>
 

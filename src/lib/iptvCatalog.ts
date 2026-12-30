@@ -1,10 +1,14 @@
+import { getLanguageNameFr } from '@/components/LanguageFilter'
 import type {
   CategoryOption,
   ChannelStream,
   CountryOption,
+  LanguageOption,
   RawCategory,
   RawChannel,
   RawCountry,
+  RawFeed,
+  RawLanguage,
   RawLogo,
   RawStream,
   TvChannel,
@@ -13,13 +17,14 @@ import type {
 const API_BASE = 'https://iptv-org.github.io/api'
 const CACHE_DB = 'tvweb-catalog-db'
 const CACHE_STORE = 'catalog'
-const CACHE_KEY = 'iptv-org-v3'
+const CACHE_KEY = 'iptv-org-v4'
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000 // 6 hours
 
 export interface CatalogSnapshot {
   channels: TvChannel[]
   countries: CountryOption[]
   categories: CategoryOption[]
+  languages: LanguageOption[]
   updatedAt: number
 }
 
@@ -157,25 +162,72 @@ export async function loadIptvCatalog(options?: {
 
   options?.onProgress?.('Téléchargement du catalogue iptv-org…')
 
-  const [rawChannels, rawStreams, rawCountries, rawLogos, rawCategories] =
-    await Promise.all([
-      fetchJson<RawChannel[]>('channels.json'),
-      fetchJson<RawStream[]>('streams.json'),
-      fetchJson<RawCountry[]>('countries.json'),
-      fetchJson<RawLogo[]>('logos.json'),
-      fetchJson<RawCategory[]>('categories.json'),
-    ])
+  const [
+    rawChannels,
+    rawStreams,
+    rawCountries,
+    rawLogos,
+    rawCategories,
+    rawFeeds,
+    rawLanguages,
+  ] = await Promise.all([
+    fetchJson<RawChannel[]>('channels.json'),
+    fetchJson<RawStream[]>('streams.json'),
+    fetchJson<RawCountry[]>('countries.json'),
+    fetchJson<RawLogo[]>('logos.json'),
+    fetchJson<RawCategory[]>('categories.json'),
+    fetchJson<RawFeed[]>('feeds.json').catch(() => [] as RawFeed[]),
+    fetchJson<RawLanguage[]>('languages.json').catch(() => [] as RawLanguage[]),
+  ])
 
-  options?.onProgress?.('Indexation des chaînes et pays…')
+  options?.onProgress?.('Indexation des chaînes, pays et langues…')
 
   const countryNameByCode = new Map<string, string>()
+  const countryLangsByCode = new Map<string, string[]>()
   for (const c of rawCountries) {
-    countryNameByCode.set(c.code.toUpperCase(), c.name)
+    const code = c.code.toUpperCase()
+    countryNameByCode.set(code, c.name)
+    if (Array.isArray(c.languages) && c.languages.length > 0) {
+      countryLangsByCode.set(
+        code,
+        c.languages.map((l) => l.toLowerCase()),
+      )
+    }
   }
 
   const categoryNameById = new Map<string, string>()
   for (const cat of rawCategories) {
     categoryNameById.set(cat.id.toLowerCase(), cat.name)
+  }
+
+  const languageNameByCode = new Map<string, string>()
+  for (const lang of rawLanguages) {
+    if (lang.code && lang.name) {
+      languageNameByCode.set(lang.code.toLowerCase(), lang.name)
+    }
+  }
+
+  // Index spoken languages per feed (`channel::feedId`) and per channel
+  const feedLangsByKey = new Map<string, string[]>()
+  const channelFeedLangs = new Map<string, Set<string>>()
+  for (const f of rawFeeds) {
+    if (!f.channel || !Array.isArray(f.languages) || f.languages.length === 0) {
+      continue
+    }
+    const cleanLangs = f.languages
+      .map((l) => l.trim().toLowerCase())
+      .filter((l) => l.length >= 2)
+    if (cleanLangs.length === 0) continue
+
+    if (f.id) {
+      feedLangsByKey.set(`${f.channel}::${f.id}`, cleanLangs)
+    }
+    let chSet = channelFeedLangs.get(f.channel)
+    if (!chSet) {
+      chSet = new Set<string>()
+      channelFeedLangs.set(f.channel, chSet)
+    }
+    for (const l of cleanLangs) chSet.add(l)
   }
 
   const bestLogoByChannel = new Map<string, { url: string; score: number }>()
@@ -197,6 +249,9 @@ export async function loadIptvCatalog(options?: {
     if (!s.url || !/^https?:\/\//i.test(s.url)) continue
     const key = s.channel || ''
     if (!key) continue
+    const streamLangs = s.feed
+      ? (feedLangsByKey.get(`${key}::${s.feed}`) ?? [])
+      : []
     const list = streamsByChannel.get(key) ?? []
     list.push({
       url: s.url,
@@ -205,6 +260,7 @@ export async function loadIptvCatalog(options?: {
       referrer: s.referrer ?? null,
       title: s.title ?? null,
       labels: s.labels ?? [],
+      languages: streamLangs,
     })
     streamsByChannel.set(key, list)
   }
@@ -212,6 +268,7 @@ export async function loadIptvCatalog(options?: {
   const channels: TvChannel[] = []
   const countryCounts = new Map<string, number>()
   const categoryCounts = new Map<string, number>()
+  const languageCounts = new Map<string, number>()
 
   for (const ch of rawChannels) {
     if (ch.is_nsfw) continue
@@ -225,10 +282,40 @@ export async function loadIptvCatalog(options?: {
     const cats = (ch.categories ?? []).filter((c) => c !== 'xxx')
     const altNames = ch.alt_names ?? []
 
+    // Resolve spoken languages from playable streams -> channel feeds -> country fallback
+    const langSet = new Set<string>()
+    for (const st of streams) {
+      for (const l of st.languages) langSet.add(l)
+    }
+    if (langSet.size === 0) {
+      const fromFeeds = channelFeedLangs.get(ch.id)
+      if (fromFeeds) {
+        for (const l of fromFeeds) langSet.add(l)
+      }
+    }
+    if (langSet.size === 0) {
+      const fromCountry = countryLangsByCode.get(countryCode)
+      if (fromCountry) {
+        for (const l of fromCountry) langSet.add(l)
+      }
+    }
+    const chLanguages = Array.from(langSet)
+
     countryCounts.set(countryCode, (countryCounts.get(countryCode) ?? 0) + 1)
     for (const cat of cats) {
       categoryCounts.set(cat, (categoryCounts.get(cat) ?? 0) + 1)
     }
+    for (const langCode of chLanguages) {
+      languageCounts.set(langCode, (languageCounts.get(langCode) ?? 0) + 1)
+    }
+
+    const langSearchTokens = chLanguages
+      .map((code) => {
+        const en = languageNameByCode.get(code) ?? ''
+        const fr = getLanguageNameFr(code, en)
+        return `${code} ${en} ${fr}`
+      })
+      .join(' ')
 
     channels.push({
       id: ch.id,
@@ -237,12 +324,13 @@ export async function loadIptvCatalog(options?: {
       countryCode,
       countryName,
       categories: cats,
+      languages: chLanguages,
       logo: logoByChannel.get(ch.id) ?? null,
       website: ch.website ?? null,
       streams,
       source: 'iptv-org',
       searchIndex: normalizeText(
-        `${ch.name} ${altNames.join(' ')} ${countryName} ${countryCode} ${cats.join(' ')}`,
+        `${ch.name} ${altNames.join(' ')} ${countryName} ${countryCode} ${cats.join(' ')} ${langSearchTokens}`,
       ),
     })
   }
@@ -265,10 +353,19 @@ export async function loadIptvCatalog(options?: {
     }))
     .sort((a, b) => b.count - a.count)
 
+  const languages: LanguageOption[] = Array.from(languageCounts.entries())
+    .map(([code, count]) => ({
+      code,
+      name: languageNameByCode.get(code) ?? code,
+      count,
+    }))
+    .sort((a, b) => b.count - a.count)
+
   const snapshot: CatalogSnapshot = {
     channels,
     countries,
     categories,
+    languages,
     updatedAt: Date.now(),
   }
 

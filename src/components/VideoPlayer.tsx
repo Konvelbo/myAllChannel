@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button'
 import { CountryFlag, getCountryNameFr } from '@/components/ui/country-flag'
 import { Input } from '@/components/ui/input'
 import { formatCategoryLabel } from '@/components/CategoryFilter'
+import { getLanguageNameFr } from '@/components/LanguageFilter'
 import { buildProxiedStreamUrl, type LocalProxyConfig } from '@/lib/tauri'
 import { cn } from '@/lib/utils'
 import type { TvChannel } from '@/types/tv'
@@ -77,6 +78,7 @@ interface VideoPlayerProps {
   isFavorite: boolean
   onToggleFavorite: (channel: TvChannel) => void
   proxyConfig: LocalProxyConfig | null
+  preferredLanguage?: string | null
 }
 
 const MAX_AUTO_FAILOVER_STREAMS = 5
@@ -111,6 +113,7 @@ export function VideoPlayer({
   isFavorite,
   onToggleFavorite,
   proxyConfig,
+  preferredLanguage = null,
 }: VideoPlayerProps) {
   const videoRef = React.useRef<HTMLVideoElement | null>(null)
   const stageRef = React.useRef<HTMLDivElement | null>(null)
@@ -139,7 +142,23 @@ export function VideoPlayer({
   const [resolution, setResolution] = React.useState<string | null>(null)
   const [copiedUrl, setCopiedUrl] = React.useState(false)
 
-  // Reset stream index, failover state, and custom override when changing channel
+  // Prioritize streams matching the user's selected spoken language
+  const orderedStreams = React.useMemo(() => {
+    if (!channel) return []
+    if (!preferredLanguage) return channel.streams
+    const matching = channel.streams.filter((s) =>
+      (s.languages ?? []).includes(preferredLanguage),
+    )
+    if (matching.length === 0 || matching.length === channel.streams.length) {
+      return channel.streams
+    }
+    const others = channel.streams.filter(
+      (s) => !(s.languages ?? []).includes(preferredLanguage),
+    )
+    return [...matching, ...others]
+  }, [channel, preferredLanguage])
+
+  // Reset stream index, failover state, and custom override when changing channel or language filter
   React.useEffect(() => {
     attemptedStreamsRef.current = new Set([0])
     triedDirectFallbackRef.current = new Set()
@@ -156,7 +175,7 @@ export function VideoPlayer({
     if (!channel) {
       setStatus('idle')
     }
-  }, [channel?.id])
+  }, [channel?.id, preferredLanguage])
 
   const activeStream = React.useMemo(() => {
     if (overrideStreamUrl) {
@@ -167,10 +186,11 @@ export function VideoPlayer({
         referrer: null,
         title: 'Flux personnalisé',
         labels: [],
+        languages: [],
       }
     }
-    return channel?.streams[streamIndex] ?? channel?.streams[0] ?? null
-  }, [overrideStreamUrl, channel, streamIndex])
+    return orderedStreams[streamIndex] ?? orderedStreams[0] ?? null
+  }, [overrideStreamUrl, orderedStreams, streamIndex])
 
   const playableUrl = React.useMemo(() => {
     if (!activeStream) return null
@@ -245,7 +265,7 @@ export function VideoPlayer({
       }
 
       // Step 2: Automatically fail over to the next alternative stream for this channel
-      const totalStreams = currentChannel.streams.length
+      const totalStreams = orderedStreams.length
       const maxToTry = Math.min(totalStreams, MAX_AUTO_FAILOVER_STREAMS)
       if (
         autoFailoverEnabledRef.current &&
@@ -298,9 +318,9 @@ export function VideoPlayer({
     const hasAutoAlternatives =
       autoFailoverEnabledRef.current &&
       !overrideStreamUrl &&
-      channel.streams.length > 1 &&
+      orderedStreams.length > 1 &&
       attemptedStreamsRef.current.size <
-        Math.min(channel.streams.length, MAX_AUTO_FAILOVER_STREAMS)
+        Math.min(orderedStreams.length, MAX_AUTO_FAILOVER_STREAMS)
 
     const onPlaying = () => {
       if (cancelled) return
@@ -496,6 +516,7 @@ export function VideoPlayer({
     }
   }, [
     channel?.id,
+    orderedStreams,
     activeStream,
     playableUrl,
     reloadNonce,
@@ -718,11 +739,11 @@ export function VideoPlayer({
 
               {/* Primary quick actions */}
               <div className="mt-4 flex flex-wrap items-center gap-2">
-                {channel.streams.length > 1 && (
+                {orderedStreams.length > 1 && (
                   <Button
                     size="sm"
                     onClick={() => {
-                      const next = (streamIndex + 1) % channel.streams.length
+                      const next = (streamIndex + 1) % orderedStreams.length
                       autoFailoverEnabledRef.current = false
                       triedDirectFallbackRef.current = new Set()
                       setOverrideStreamUrl(null)
@@ -730,8 +751,8 @@ export function VideoPlayer({
                       setStreamIndex(next)
                     }}
                   >
-                    Essayer le flux {(streamIndex + 1) % channel.streams.length + 1}/
-                    {channel.streams.length}
+                    Essayer le flux {(streamIndex + 1) % orderedStreams.length + 1}/
+                    {orderedStreams.length}
                   </Button>
                 )}
 
@@ -968,30 +989,40 @@ export function VideoPlayer({
           </div>
 
           <div className="flex min-w-0 items-center gap-1.5">
-            {channel.streams.length > 1 && (
+            {orderedStreams.length > 1 && (
               <div className="hidden items-center gap-1 overflow-x-auto rounded-md border border-white/15 bg-black/50 p-0.5 xl:flex">
-                {channel.streams.slice(0, 4).map((s, idx) => (
-                  <button
-                    key={s.url + idx}
-                    type="button"
-                    onClick={() => {
-                      autoFailoverEnabledRef.current = false
-                      triedDirectFallbackRef.current = new Set()
-                      setOverrideStreamUrl(null)
-                      setBypassProxy(false)
-                      setStreamIndex(idx)
-                    }}
-                    title={s.title ? `${s.title} (${s.quality ?? 'auto'})` : `Flux ${idx + 1}${s.quality ? ` · ${s.quality}` : ''}`}
-                    className={cn(
-                      'whitespace-nowrap rounded px-2 py-0.5 font-mono-tabular text-[11px] transition-colors cursor-pointer',
-                      idx === streamIndex
-                        ? 'bg-[#eef0f4] text-[#0a0b0d] font-medium'
-                        : 'text-[#c5cbd6] hover:text-white',
-                    )}
-                  >
-                    {s.quality ? `#${idx + 1} ${s.quality}` : `Flux ${idx + 1}`}
-                  </button>
-                ))}
+                {orderedStreams.slice(0, 4).map((s, idx) => {
+                  const langHint =
+                    s.languages && s.languages.length > 0
+                      ? getLanguageNameFr(s.languages[0])
+                      : null
+                  return (
+                    <button
+                      key={s.url + idx}
+                      type="button"
+                      onClick={() => {
+                        autoFailoverEnabledRef.current = false
+                        triedDirectFallbackRef.current = new Set()
+                        setOverrideStreamUrl(null)
+                        setBypassProxy(false)
+                        setStreamIndex(idx)
+                      }}
+                      title={
+                        s.title
+                          ? `${s.title}${langHint ? ` · ${langHint}` : ''} (${s.quality ?? 'auto'})`
+                          : `Flux ${idx + 1}${langHint ? ` · ${langHint}` : ''}${s.quality ? ` · ${s.quality}` : ''}`
+                      }
+                      className={cn(
+                        'whitespace-nowrap rounded px-2 py-0.5 font-mono-tabular text-[11px] transition-colors cursor-pointer',
+                        idx === streamIndex
+                          ? 'bg-[#eef0f4] text-[#0a0b0d] font-medium'
+                          : 'text-[#c5cbd6] hover:text-white',
+                      )}
+                    >
+                      {s.quality ? `#${idx + 1} ${s.quality}` : `Flux ${idx + 1}`}
+                    </button>
+                  )
+                })}
               </div>
             )}
 
@@ -1057,6 +1088,17 @@ export function VideoPlayer({
                 />
                 {getCountryNameFr(channel.countryCode, channel.countryName)}
               </Badge>
+              {(() => {
+                const langCode =
+                  activeStream?.languages?.[0] ??
+                  (preferredLanguage &&
+                  (channel.languages ?? []).includes(preferredLanguage)
+                    ? preferredLanguage
+                    : channel.languages?.[0])
+                return langCode ? (
+                  <Badge variant="subtle">{getLanguageNameFr(langCode)}</Badge>
+                ) : null
+              })()}
               {channel.categories.slice(0, 2).map((cat) => (
                 <Badge key={cat} variant="subtle">
                   {formatCategoryLabel(cat)}

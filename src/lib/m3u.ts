@@ -40,6 +40,7 @@ export function parseM3UPlaylist(
   let currentLogo: string | null = null
   let currentCountry = 'INT'
   let currentCategory = 'general'
+  let currentLanguages: string[] = []
   let currentUa: string | null = null
   let currentRef: string | null = null
 
@@ -60,6 +61,13 @@ export function parseM3UPlaylist(
       currentCategory = groupAttr
         ? groupAttr.toLowerCase().slice(0, 60)
         : 'general'
+      const langAttr = extractAttr(line, 'tvg-language')
+      currentLanguages = langAttr
+        ? langAttr
+            .split(/[,;/]+/)
+            .map((l) => l.trim().toLowerCase().slice(0, 12))
+            .filter(Boolean)
+        : []
 
       const commaIndex = line.lastIndexOf(',')
       currentName =
@@ -104,6 +112,7 @@ export function parseM3UPlaylist(
         countryCode: currentCountry,
         countryName: currentCountry === 'INT' ? 'Playlist perso' : currentCountry,
         categories: [currentCategory],
+        languages: currentLanguages,
         logo: currentLogo,
         website: null,
         streams: [
@@ -114,6 +123,7 @@ export function parseM3UPlaylist(
             referrer: currentRef,
             title: safePlaylistName,
             labels: [],
+            languages: currentLanguages,
           },
         ],
         source: 'custom',
@@ -126,6 +136,7 @@ export function parseM3UPlaylist(
       currentName = ''
       currentId = ''
       currentLogo = null
+      currentLanguages = []
       currentUa = null
       currentRef = null
     }

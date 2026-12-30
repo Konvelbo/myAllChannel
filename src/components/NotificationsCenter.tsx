@@ -22,7 +22,7 @@ import { isTauriRuntime } from '@/lib/tauri'
 import { cn } from '@/lib/utils'
 
 const SEEN_STORAGE_KEY = 'myallchannel-seen-announcements-v1'
-const FALLBACK_VERSION = '0.1.0'
+const FALLBACK_VERSION = '0.1.1'
 const MAX_VISIBLE_NOTIFICATIONS = 5
 
 interface AvailableUpdateInfo {

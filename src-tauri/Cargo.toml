@@ -1,6 +1,6 @@
 [package]
 name = "myallchannel"
-version = "0.1.0"
+version = "0.1.1"
 description = "myAllChannel — Lecteur TV & M3U Desktop"
 authors = ["myAllChannel"]
 edition = "2021"
