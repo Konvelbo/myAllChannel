@@ -47,7 +47,7 @@ L'application est pensée pour aller à l'essentiel : tu ouvres, tu cherches une
 * **Accès à de multiples chaînes :** parcours un catalogue de plus de 10 000 chaînes réparties dans plus de 180 pays, avec un **Accès direct** aux chaînes populaires dès l'ouverture.
 * **Recherche instantanée :** trouve une chaîne en tapant quelques lettres dans la barre de recherche (raccourci `/` ou `Ctrl + K`).
 * **Filtrage par pays et par catégorie :** filtre la liste en un clic par pays (avec recherche intégrée et nombre de chaînes disponibles) et par thématique (*Actualités, Sport, Cinéma, Musique, Documentaires, Divertissement…*).
-* **Lecteur complet et fluide :** lecture en direct, plein écran (`F`), mode mini-fenêtre *Picture-in-Picture*, changement rapide entre plusieurs flux si une chaîne en propose plusieurs, aide intégrée pour débloquer une chaîne indisponible (flux alternatif, lien VLC, conseil VPN) et passage à la chaîne suivante en un clic.
+* **Lecteur complet et fluide :** lecture en direct (HLS, DASH, MPEG-TS), plein écran (`F`), mode mini-fenêtre *Picture-in-Picture*, bascule automatique sur un autre flux si la première source ne répond pas, aide intégrée en cas de chaîne bloquée et passage à la chaîne suivante en un clic.
 * **Ajout de tes propres flux :** importe tes propres listes de chaînes (`.m3u` / `.m3u8`) depuis une URL ou un fichier présent sur ton ordinateur.
 * **Favoris et historique synchronisés :** connecte-toi pour enregistrer tes chaînes préférées et retrouver les chaînes que tu as regardées récemment.
 * **100 % gratuit et sans publicité :** aucune bannière publicitaire, aucune coupure ajoutée par l'application.

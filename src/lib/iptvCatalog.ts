@@ -13,7 +13,7 @@ import type {
 const API_BASE = 'https://iptv-org.github.io/api'
 const CACHE_DB = 'tvweb-catalog-db'
 const CACHE_STORE = 'catalog'
-const CACHE_KEY = 'iptv-org-v2'
+const CACHE_KEY = 'iptv-org-v3'
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000 // 6 hours
 
 export interface CatalogSnapshot {
@@ -56,12 +56,23 @@ function logoScore(l: RawLogo): number {
   return score
 }
 
-function qualityScore(quality: string | null | undefined, url: string): number {
+function qualityScore(stream: ChannelStream): number {
   let score = 0
-  if (url.startsWith('https://')) score += 40
-  if (url.toLowerCase().includes('.m3u8')) score += 20
-  if (!quality) return score
-  const match = quality.match(/(\d{3,4})p/i)
+  const urlLower = stream.url.toLowerCase()
+  if (urlLower.startsWith('https://')) score += 40
+  if (urlLower.includes('.m3u8')) score += 20
+  else if (urlLower.includes('.mpd')) score += 10
+
+  const metaText = `${stream.title ?? ''} ${(stream.labels ?? []).join(' ')}`.toLowerCase()
+  if (metaText.includes('geo-blocked') || metaText.includes('geoblocked')) {
+    score -= 80
+  }
+  if (metaText.includes('not 24/7')) {
+    score -= 30
+  }
+
+  if (!stream.quality) return score
+  const match = stream.quality.match(/(\d{3,4})p/i)
   if (match) {
     score += Math.min(Number(match[1]), 2160) / 10
   }
@@ -207,7 +218,7 @@ export async function loadIptvCatalog(options?: {
     const streams = streamsByChannel.get(ch.id)
     if (!streams || streams.length === 0) continue
 
-    streams.sort((a, b) => qualityScore(b.quality, b.url) - qualityScore(a.quality, a.url))
+    streams.sort((a, b) => qualityScore(b) - qualityScore(a))
 
     const countryCode = (ch.country || 'INT').toUpperCase()
     const countryName = countryNameByCode.get(countryCode) ?? countryCode

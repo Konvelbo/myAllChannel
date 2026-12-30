@@ -1,4 +1,5 @@
 import * as React from 'react'
+import type { MediaPlayerClass } from 'dashjs'
 import Hls from 'hls.js'
 import mpegts from 'mpegts.js'
 import {
@@ -78,8 +79,28 @@ interface VideoPlayerProps {
   proxyConfig: LocalProxyConfig | null
 }
 
+const MAX_AUTO_FAILOVER_STREAMS = 5
+const STREAM_STALL_TIMEOUT_MS = 12000
+
 function isSafeHttpUrl(url: string | null | undefined): url is string {
   return typeof url === 'string' && /^https?:\/\//i.test(url.trim())
+}
+
+function isDashUrl(url: string): boolean {
+  const lower = url.toLowerCase()
+  return (
+    lower.endsWith('.mpd') ||
+    lower.includes('.mpd?') ||
+    lower.includes('.mpd#')
+  )
+}
+
+function isDirectTsUrl(url: string): boolean {
+  const lower = url.toLowerCase()
+  return (
+    (lower.endsWith('.ts') || lower.includes('.ts?')) &&
+    !lower.includes('.m3u8')
+  )
 }
 
 export function VideoPlayer({
@@ -95,6 +116,10 @@ export function VideoPlayer({
   const stageRef = React.useRef<HTMLDivElement | null>(null)
   const hlsRef = React.useRef<Hls | null>(null)
   const mpegtsRef = React.useRef<mpegts.Player | null>(null)
+  const dashRef = React.useRef<MediaPlayerClass | null>(null)
+  const attemptedStreamsRef = React.useRef<Set<number>>(new Set())
+  const triedDirectFallbackRef = React.useRef<Set<number>>(new Set())
+  const autoFailoverEnabledRef = React.useRef<boolean>(true)
 
   const [streamIndex, setStreamIndex] = React.useState(0)
   const [bypassProxy, setBypassProxy] = React.useState(false)
@@ -106,6 +131,7 @@ export function VideoPlayer({
   const [customUrlError, setCustomUrlError] = React.useState<string | null>(null)
   const [reloadNonce, setReloadNonce] = React.useState(0)
   const [status, setStatus] = React.useState<PlaybackStatus>('idle')
+  const [loadingDetail, setLoadingDetail] = React.useState<string | null>(null)
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null)
   const [muted, setMuted] = React.useState(false)
   const [volume, setVolume] = React.useState(0.85)
@@ -113,14 +139,18 @@ export function VideoPlayer({
   const [resolution, setResolution] = React.useState<string | null>(null)
   const [copiedUrl, setCopiedUrl] = React.useState(false)
 
-  // Reset stream index and custom override when changing channel
+  // Reset stream index, failover state, and custom override when changing channel
   React.useEffect(() => {
+    attemptedStreamsRef.current = new Set([0])
+    triedDirectFallbackRef.current = new Set()
+    autoFailoverEnabledRef.current = true
     setStreamIndex(0)
     setBypassProxy(false)
     setOverrideStreamUrl(null)
     setShowCustomUrlBox(false)
     setCustomUrlInput('')
     setCustomUrlError(null)
+    setLoadingDetail(null)
     setResolution(null)
     setErrorMessage(null)
     if (!channel) {
@@ -147,17 +177,37 @@ export function VideoPlayer({
     return buildProxiedStreamUrl(activeStream, proxyConfig, bypassProxy)
   }, [activeStream, proxyConfig, bypassProxy])
 
-  // Attach HLS / MPEG-TS / native video engine
+  // Attach HLS / MPEG-DASH / MPEG-TS / native video engine with automatic failover
   React.useEffect(() => {
     const video = videoRef.current
     if (!video || !channel || !activeStream || !playableUrl) return
+    const currentChannel = channel
+    const currentStream = activeStream
 
     let cancelled = false
+    let failedOnce = false
+    let stallTimer: number | null = null
+
+    function clearStallTimer() {
+      if (stallTimer !== null) {
+        window.clearTimeout(stallTimer)
+        stallTimer = null
+      }
+    }
 
     function cleanupPlayers() {
+      clearStallTimer()
       if (hlsRef.current) {
         hlsRef.current.destroy()
         hlsRef.current = null
+      }
+      if (dashRef.current) {
+        try {
+          dashRef.current.destroy()
+        } catch {
+          // Ignore teardown errors
+        }
+        dashRef.current = null
       }
       if (mpegtsRef.current) {
         try {
@@ -172,23 +222,98 @@ export function VideoPlayer({
       }
     }
 
+    function handleStreamFailure(fallbackMessage: string) {
+      if (cancelled || failedOnce) return
+      failedOnce = true
+      cleanupPlayers()
+
+      const currentIdx = overrideStreamUrl ? -1 : streamIndex
+
+      // Step 1: When Desktop local proxy is active, automatically test direct HTTPS fallback once
+      if (
+        proxyConfig &&
+        !bypassProxy &&
+        currentStream.url.toLowerCase().startsWith('https://') &&
+        !triedDirectFallbackRef.current.has(currentIdx)
+      ) {
+        triedDirectFallbackRef.current.add(currentIdx)
+        setLoadingDetail(
+          `Bascule automatique en lecture directe pour ${currentChannel.name}…`,
+        )
+        setBypassProxy(true)
+        return
+      }
+
+      // Step 2: Automatically fail over to the next alternative stream for this channel
+      const totalStreams = currentChannel.streams.length
+      const maxToTry = Math.min(totalStreams, MAX_AUTO_FAILOVER_STREAMS)
+      if (
+        autoFailoverEnabledRef.current &&
+        !overrideStreamUrl &&
+        totalStreams > 1 &&
+        attemptedStreamsRef.current.size < maxToTry
+      ) {
+        let nextIdx = -1
+        for (let offset = 1; offset < totalStreams; offset += 1) {
+          const candidate = (streamIndex + offset) % totalStreams
+          if (!attemptedStreamsRef.current.has(candidate)) {
+            nextIdx = candidate
+            break
+          }
+        }
+        if (nextIdx !== -1) {
+          attemptedStreamsRef.current.add(nextIdx)
+          setLoadingDetail(
+            `Flux ${streamIndex + 1} indisponible, test automatique du flux ${nextIdx + 1}/${totalStreams}…`,
+          )
+          setBypassProxy(false)
+          setStreamIndex(nextIdx)
+          return
+        }
+      }
+
+      // All automatic fallbacks exhausted -> surface actionable unblock card
+      setLoadingDetail(null)
+      setStatus('error')
+      if (
+        autoFailoverEnabledRef.current &&
+        !overrideStreamUrl &&
+        attemptedStreamsRef.current.size > 1
+      ) {
+        setErrorMessage(
+          `Les ${attemptedStreamsRef.current.size} flux testés automatiquement sont hors ligne, géo-bloqués ou injoignables.`,
+        )
+      } else {
+        setErrorMessage(fallbackMessage)
+      }
+    }
+
     cleanupPlayers()
     setStatus('loading')
     setErrorMessage(null)
     setResolution(null)
 
-    const rawUrlLower = activeStream.url.toLowerCase()
-    const isDirectTs =
-      (rawUrlLower.endsWith('.ts') || rawUrlLower.includes('.ts?')) &&
-      !rawUrlLower.includes('.m3u8')
+    const isDash = isDashUrl(activeStream.url)
+    const isDirectTs = isDirectTsUrl(activeStream.url)
+    const hasAutoAlternatives =
+      autoFailoverEnabledRef.current &&
+      !overrideStreamUrl &&
+      channel.streams.length > 1 &&
+      attemptedStreamsRef.current.size <
+        Math.min(channel.streams.length, MAX_AUTO_FAILOVER_STREAMS)
 
     const onPlaying = () => {
       if (cancelled) return
+      clearStallTimer()
       setStatus('playing')
+      setLoadingDetail(null)
       setErrorMessage(null)
       if (video.videoWidth > 0 && video.videoHeight > 0) {
         setResolution(`${video.videoWidth}×${video.videoHeight}`)
       }
+    }
+    const onCanPlay = () => {
+      if (!cancelled) clearStallTimer()
     }
     const onPause = () => {
       if (!cancelled && !video.ended) setStatus('paused')
@@ -203,11 +328,81 @@ export function VideoPlayer({
     }
 
     video.addEventListener('playing', onPlaying)
+    video.addEventListener('canplay', onCanPlay)
     video.addEventListener('pause', onPause)
     video.addEventListener('waiting', onWaiting)
     video.addEventListener('resize', onResize)
 
-    if (isDirectTs && mpegts.isSupported()) {
+    // Guard against hanging streams that never emit an error event
+    stallTimer = window.setTimeout(() => {
+      if (!cancelled && video.readyState < 2) {
+        handleStreamFailure(
+          'Délai de connexion dépassé : le flux est hors ligne ou géo-bloqué.',
+        )
+      }
+    }, STREAM_STALL_TIMEOUT_MS)
+
+    if (isDash) {
+      void import('dashjs')
+        .then((dashjs) => {
+          if (cancelled) return
+          const player = dashjs.MediaPlayer().create()
+          dashRef.current = player
+          player.updateSettings({
+            debug: { logLevel: 0 },
+            streaming: {
+              retryAttempts: {
+                MPD: hasAutoAlternatives ? 0 : 1,
+                MediaSegment: 1,
+                InitializationSegment: 1,
+              },
+              retryIntervals: {
+                MPD: 1000,
+                MediaSegment: 1000,
+                InitializationSegment: 1000,
+              },
+            },
+          })
+
+          if (proxyConfig && !bypassProxy) {
+            player.addRequestInterceptor(async (request) => {
+              if (
+                request.url &&
+                /^https?:\/\//i.test(request.url) &&
+                !request.url.startsWith(proxyConfig.baseUrl)
+              ) {
+                request.url = buildProxiedStreamUrl(
+                  {
+                    ...currentStream,
+                    url: request.url,
+                  },
+                  proxyConfig,
+                  false,
+                )
+              }
+              return request
+            })
+          }
+
+          player.on('error', () => {
+            handleStreamFailure(
+              'Le flux MPEG-DASH ne répond pas, est géo-bloqué ou protégé par DRM.',
+            )
+          })
+          player.on('playbackError', () => {
+            handleStreamFailure(
+              'Erreur de décodage ou flux MPEG-DASH protégé.',
+            )
+          })
+
+          player.initialize(video, currentStream.url, true)
+        })
+        .catch(() => {
+          handleStreamFailure(
+            'Impossible de charger le moteur MPEG-DASH pour ce flux.',
+          )
+        })
+    } else if (isDirectTs && mpegts.isSupported()) {
       try {
         const player = mpegts.createPlayer(
           { type: 'mpegts', isLive: true, url: playableUrl },
@@ -220,25 +415,23 @@ export function VideoPlayer({
           // Autoplay restriction fallback
         })
         player.on(mpegts.Events.ERROR, () => {
-          if (cancelled) return
-          setStatus('error')
-          setErrorMessage(
+          handleStreamFailure(
             'Le flux MPEG-TS ne répond pas ou est géo-bloqué pour votre région.',
           )
         })
       } catch {
-        setStatus('error')
-        setErrorMessage('Impossible d’initialiser le lecteur pour ce flux.')
+        handleStreamFailure('Impossible d’initialiser le lecteur pour ce flux.')
       }
     } else if (Hls.isSupported()) {
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: true,
         backBufferLength: 30,
-        manifestLoadingTimeOut: 14000,
-        manifestLoadingMaxRetry: 1,
-        levelLoadingTimeOut: 14000,
-        fragLoadingTimeOut: 16000,
+        manifestLoadingTimeOut: hasAutoAlternatives ? 8000 : 12000,
+        manifestLoadingMaxRetry: hasAutoAlternatives ? 0 : 1,
+        levelLoadingTimeOut: hasAutoAlternatives ? 8000 : 12000,
+        levelLoadingMaxRetry: hasAutoAlternatives ? 0 : 1,
+        fragLoadingTimeOut: 14000,
       })
       hlsRef.current = hls
 
@@ -249,7 +442,10 @@ export function VideoPlayer({
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         if (cancelled) return
         void video.play().catch(() => {
-          if (!cancelled) setStatus('paused')
+          if (!cancelled) {
+            clearStallTimer()
+            setStatus('paused')
+          }
         })
       })
 
@@ -261,20 +457,16 @@ export function VideoPlayer({
           return
         }
 
-        hls.destroy()
-        hlsRef.current = null
-        setStatus('error')
-
         if (!proxyConfig && activeStream.url.startsWith('http://')) {
-          setErrorMessage(
+          handleStreamFailure(
             'Flux HTTP non chiffré : lance myAllChannel en mode Desktop (Tauri) pour activer le proxy local automatique.',
           )
         } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-          setErrorMessage(
+          handleStreamFailure(
             'Flux hors ligne, géo-bloqué ou serveur source injoignable.',
           )
         } else {
-          setErrorMessage(
+          handleStreamFailure(
             'Format vidéo ou codec non pris en charge par ce flux.',
           )
         }
@@ -282,22 +474,36 @@ export function VideoPlayer({
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = playableUrl
       void video.play().catch(() => {
-        if (!cancelled) setStatus('paused')
+        if (!cancelled) {
+          clearStallTimer()
+          setStatus('paused')
+        }
       })
     } else {
-      setStatus('error')
-      setErrorMessage('Votre environnement ne supporte pas la lecture HLS.')
+      handleStreamFailure(
+        'Votre environnement ne supporte pas la lecture de ce flux.',
+      )
     }
 
     return () => {
       cancelled = true
       video.removeEventListener('playing', onPlaying)
+      video.removeEventListener('canplay', onCanPlay)
       video.removeEventListener('pause', onPause)
       video.removeEventListener('waiting', onWaiting)
       video.removeEventListener('resize', onResize)
       cleanupPlayers()
     }
-  }, [channel?.id, activeStream, playableUrl, reloadNonce, proxyConfig])
+  }, [
+    channel?.id,
+    activeStream,
+    playableUrl,
+    reloadNonce,
+    proxyConfig,
+    bypassProxy,
+    streamIndex,
+    overrideStreamUrl,
+  ])
 
   // Sync volume & muted to video element
   React.useEffect(() => {
@@ -484,10 +690,10 @@ export function VideoPlayer({
 
         {/* Loading state */}
         {status === 'loading' && (
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-black/55">
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-black/55 px-6 text-center">
             <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#2a2e39] border-t-[#eef0f4]" />
             <p className="mt-3 text-xs text-[#c5cbd6]">
-              Connexion au flux {channel.name}…
+              {loadingDetail || `Connexion au flux ${channel.name}…`}
             </p>
           </div>
         )}
@@ -516,10 +722,12 @@ export function VideoPlayer({
                   <Button
                     size="sm"
                     onClick={() => {
+                      const next = (streamIndex + 1) % channel.streams.length
+                      autoFailoverEnabledRef.current = false
+                      triedDirectFallbackRef.current = new Set()
                       setOverrideStreamUrl(null)
-                      setStreamIndex(
-                        (prev) => (prev + 1) % channel.streams.length,
-                      )
+                      setBypassProxy(false)
+                      setStreamIndex(next)
                     }}
                   >
                     Essayer le flux {(streamIndex + 1) % channel.streams.length + 1}/
@@ -530,7 +738,11 @@ export function VideoPlayer({
                 <Button
                   size="sm"
                   variant="secondary"
-                  onClick={() => setReloadNonce((n) => n + 1)}
+                  onClick={() => {
+                    autoFailoverEnabledRef.current = false
+                    triedDirectFallbackRef.current = new Set()
+                    setReloadNonce((n) => n + 1)
+                  }}
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Réessayer
@@ -540,7 +752,13 @@ export function VideoPlayer({
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => setBypassProxy((b) => !b)}
+                    onClick={() => {
+                      autoFailoverEnabledRef.current = false
+                      triedDirectFallbackRef.current.add(
+                        overrideStreamUrl ? -1 : streamIndex,
+                      )
+                      setBypassProxy((b) => !b)
+                    }}
                   >
                     {bypassProxy ? 'Utiliser le proxy local' : 'Essayer en direct'}
                   </Button>
@@ -578,10 +796,10 @@ export function VideoPlayer({
                     <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#98a0ae]" />
                     <span>
                       <strong className="font-medium text-[#d4d8e0]">
-                        Flux ou codec spécifique :
+                        Flux alternatif ou site officiel :
                       </strong>{' '}
-                      copie le lien pour l’ouvrir dans VLC, ou teste un autre lien
-                      de flux (.m3u8 / .ts) ci-dessous.
+                      colle un autre lien vidéo (.m3u8, .mpd ou .ts) ci-dessous
+                      ou ouvre la diffusion sur le site officiel de la chaîne.
                     </span>
                   </li>
                 </ul>
@@ -597,7 +815,7 @@ export function VideoPlayer({
                     }}
                   >
                     <Link2 className="h-3.5 w-3.5" />
-                    Tester un autre lien (.m3u8)
+                    Tester un autre lien (.m3u8 / .mpd)
                   </Button>
 
                   <Button
@@ -609,12 +827,12 @@ export function VideoPlayer({
                     {copiedUrl ? (
                       <>
                         <Check className="h-3.5 w-3.5" />
-                        Lien copié pour VLC
+                        Lien copié
                       </>
                     ) : (
                       <>
                         <Copy className="h-3.5 w-3.5" />
-                        Copier le lien (VLC)
+                        Copier le lien du flux
                       </>
                     )}
                   </Button>
@@ -640,11 +858,14 @@ export function VideoPlayer({
                       const candidate = customUrlInput.trim()
                       if (!isSafeHttpUrl(candidate)) {
                         setCustomUrlError(
-                          'Entre une URL HTTP ou HTTPS valide (.m3u8 ou .ts).',
+                          'Entre une URL HTTP ou HTTPS valide (.m3u8, .mpd ou .ts).',
                         )
                         return
                       }
+                      autoFailoverEnabledRef.current = false
+                      triedDirectFallbackRef.current = new Set()
                       setCustomUrlError(null)
+                      setBypassProxy(false)
                       setOverrideStreamUrl(candidate)
                       setReloadNonce((n) => n + 1)
                     }}
@@ -754,7 +975,10 @@ export function VideoPlayer({
                     key={s.url + idx}
                     type="button"
                     onClick={() => {
+                      autoFailoverEnabledRef.current = false
+                      triedDirectFallbackRef.current = new Set()
                       setOverrideStreamUrl(null)
+                      setBypassProxy(false)
                       setStreamIndex(idx)
                     }}
                     title={s.title ? `${s.title} (${s.quality ?? 'auto'})` : `Flux ${idx + 1}${s.quality ? ` · ${s.quality}` : ''}`}
